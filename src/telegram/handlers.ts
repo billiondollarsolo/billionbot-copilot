@@ -1,6 +1,7 @@
 import type { Bot } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { CopilotManager } from "../copilot/manager.js";
+import type { SkillMeta } from "../copilot/agents.js";
 import { loadConfig, updateModel } from "../config.js";
 import { streamToTelegram } from "./streaming.js";
 import { getMemorySummary } from "../store/db.js";
@@ -11,7 +12,7 @@ const HELP_TEXT = `🤖 *Personal AI Assistant*
 /help — Show this help message
 /reset — Start a fresh conversation \\(clears history\\)
 /agent — List agents and switch between them
-/skills — List loaded skills
+/skills — List loaded skills \\(or /skills \\<name\\> for detail\\)
 /tools — List available custom tools
 /mcp — List configured MCP servers
 /model \\<name\\> — Switch model \\(takes effect on next /reset\\)
@@ -49,13 +50,45 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
       await ctx.reply("No skills found in the skills/ directory.");
       return;
     }
+
+    const arg = ctx.match?.trim();
+
+    if (arg) {
+      // /skills <name> — show full detail for one skill
+      const skill = skills.find((s) => s.name === arg);
+      if (!skill) {
+        const names = skills.map((s) => `\`${s.name}\``).join(", ");
+        await ctx.reply(`❌ Skill \`${arg}\` not found.\n\nAvailable: ${names}`, {
+          parse_mode: "Markdown",
+        });
+        return;
+      }
+      const sourceLabel = skill.source === "bundled" ? "📦 bundled" : skill.source === "local" ? "🏠 local" : "🌐 global";
+      await ctx.reply(
+        `📚 *${skill.name}* (${sourceLabel})\n\n${skill.description}`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+
+    // /skills — list all with first sentence of description
+    const firstSentence = (desc: string): string => {
+      const flat = desc.replace(/\n/g, " ").trim();
+      const dot = flat.indexOf(". ");
+      const summary = dot !== -1 ? flat.slice(0, dot + 1) : flat;
+      return summary.length > 100 ? summary.slice(0, 97) + "…" : summary;
+    };
+
+    const sourceIcon = (s: SkillMeta) =>
+      s.source === "bundled" ? "" : s.source === "local" ? " 🏠" : " 🌐";
+
     const list = skills
-      .map((s) => {
-        const firstLine = s.description.split("\n")[0].trim();
-        return `• \`${s.name}\` — ${firstLine}`;
-      })
+      .map((s) => `• \`${s.name}\`${sourceIcon(s)} — ${firstSentence(s.description)}`)
       .join("\n");
-    await ctx.reply(`📚 *Skills:*\n${list}`, { parse_mode: "Markdown" });
+
+    await ctx.reply(`📚 *Skills* (${skills.length}):\n\n${list}\n\n_Tip: /skills <name> for full description_`, {
+      parse_mode: "Markdown",
+    });
   });
 
   bot.command("tools", async (ctx) => {
