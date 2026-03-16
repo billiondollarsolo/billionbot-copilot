@@ -3,7 +3,9 @@ name: review
 version: 1.0.0
 description: |
   Pre-landing PR review. Analyzes diff against the base branch for SQL safety, LLM trust
-  boundary violations, conditional side effects, and other structural issues.
+  boundary violations, conditional side effects, and other structural issues. Use when user
+  wants to review a PR, check code quality before merging, or mentions "review this", "code review",
+  "check this diff", or "review my changes".
 allowed-tools:
   - Bash
   - Read

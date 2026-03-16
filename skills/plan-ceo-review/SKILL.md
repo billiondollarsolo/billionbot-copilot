@@ -5,7 +5,8 @@ description: |
   CEO/founder-mode plan review. Rethink the problem, find the 10-star product,
   challenge premises, expand scope when it creates a better product. Three modes:
   SCOPE EXPANSION (dream big), HOLD SCOPE (maximum rigor), SCOPE REDUCTION
-  (strip to essentials).
+  (strip to essentials). Use when user wants a CEO or founder perspective on a plan,
+  mentions "ceo review", "founder mode", "think bigger", or "challenge this plan".
 allowed-tools:
   - Read
   - Grep

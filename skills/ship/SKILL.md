@@ -2,7 +2,9 @@
 name: ship
 version: 1.0.0
 description: |
-  Ship workflow: detect + merge base branch, run tests, review diff, bump VERSION, update CHANGELOG, commit, push, create PR.
+  Ship workflow: detect + merge base branch, run tests, review diff, bump VERSION, update CHANGELOG,
+  commit, push, create PR. Use when user wants to ship, deploy, create a PR, publish a release,
+  or mentions "ship this", "ready to ship", "create a PR", or "push and release".
 allowed-tools:
   - Bash
   - Read

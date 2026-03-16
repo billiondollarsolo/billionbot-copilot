@@ -5,6 +5,8 @@ description: |
   Weekly engineering retrospective. Analyzes commit history, work patterns,
   and code quality metrics with persistent history and trend tracking.
   Team-aware: breaks down per-person contributions with praise and growth areas.
+  Use when user wants a retro, retrospective, weekly review, or mentions "what did
+  we ship this week", "team retro", or "review our progress".
 allowed-tools:
   - Bash
   - Read

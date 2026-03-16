@@ -4,7 +4,9 @@ version: 1.0.0
 description: |
   Eng manager-mode plan review. Lock in the execution plan — architecture,
   data flow, diagrams, edge cases, test coverage, performance. Walks through
-  issues interactively with opinionated recommendations.
+  issues interactively with opinionated recommendations. Use when user wants an
+  engineering review of a plan, mentions "eng review", "architecture review",
+  "review my plan", or "sanity check this plan".
 allowed-tools:
   - Read
   - Write
