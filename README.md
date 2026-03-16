@@ -1,4 +1,4 @@
-# bds-copilot-claw
+# billionbot
 
 A personal AI assistant powered by the [GitHub Copilot SDK](https://github.com/github/copilot-sdk), accessible via Telegram. Supports multiple named agents (personas), persistent long-term memory, auto model routing, browser automation, agent skills, and MCP server integration.
 
@@ -102,7 +102,7 @@ Every message is automatically classified and routed to the best model:
 
 | Tier | Model | Used for |
 |------|-------|---------|
-| `fast` | `gpt-4.1` | Greetings, simple yes/no, acknowledgments, casual chat |
+| `fast` | `gpt-5.4` | Greetings, simple yes/no, acknowledgments, casual chat |
 | `standard` | `claude-sonnet-4.6` | Coding, file ops, tool usage, moderate reasoning |
 | `premium` | `claude-opus-4.6` | Architecture, deep analysis, complex debugging |
 

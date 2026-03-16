@@ -1,5 +1,5 @@
 {
-  "name": "bds-copilot-claw",
+  "name": "billionbot",
   "version": "0.1.0",
   "description": "Personal AI assistant on the GitHub Copilot SDK, accessible via Telegram",
   "type": "module",

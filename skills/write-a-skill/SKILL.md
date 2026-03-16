@@ -3,7 +3,7 @@ name: write-a-skill
 version: 1.0.0
 description: |
   Create new agent skills with proper structure, progressive disclosure, and bundled
-  resources. Follows the bds-copilot-claw skill format with name, version, description
+  resources. Follows the billionbot skill format with name, version, description
   (including "Use when..." triggers), and allowed-tools. Use when user wants to create,
   write, or build a new skill.
 allowed-tools:
