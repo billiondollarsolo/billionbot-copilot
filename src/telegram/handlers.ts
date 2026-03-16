@@ -4,7 +4,7 @@ import type { CopilotManager } from "../copilot/manager.js";
 import type { SkillMeta } from "../copilot/agents.js";
 import { loadConfig, updateModel } from "../config.js";
 import { streamToTelegram } from "./streaming.js";
-import { getMemorySummary } from "../store/db.js";
+import { getMemorySummary, getTokenStats, getConversationStats, getMemoryStats } from "../store/db.js";
 
 const HELP_TEXT = `🤖 *Personal AI Assistant*
 
@@ -17,6 +17,7 @@ const HELP_TEXT = `🤖 *Personal AI Assistant*
 /mcp — List configured MCP servers
 /model \\<name\\> — Switch model \\(takes effect on next /reset\\)
 /memory — View stored memories
+/usage — Token usage and conversation stats
 /cancel — Cancel the current in\\-progress request
 
 *Any other message* is sent to the AI assistant\\.`.trim();
@@ -229,6 +230,57 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
     await ctx.reply(`🧠 *Stored Memories:*\n\n${formatted}`, {
       parse_mode: "MarkdownV2",
     });
+  });
+
+  bot.command("usage", async (ctx) => {
+    const sessionTokens = manager.getSessionTokens();
+    const allTime = getTokenStats();
+    const convStats = getConversationStats();
+    const memStats = getMemoryStats();
+    const skills = manager.listSkills();
+    const tools = manager.getTools();
+    const route = manager.getLastRouteResult();
+    const model = manager.getCurrentModel();
+
+    const fmt = (n: number) => n.toLocaleString("en-US");
+
+    const modelLine = model
+      ? `🤖 *Model:* \`${model}\`` + (route ? ` (${route.routerMode === "auto" ? `auto · ${route.tier ?? "override"}` : "manual"})` : "")
+      : "🤖 *Model:* _not set_";
+
+    const sessionTotal = sessionTokens.input + sessionTokens.output;
+    const sessionBlock = sessionTotal > 0
+      ? `🪙 *Tokens — this session*\n  Input:   ${fmt(sessionTokens.input)}\n  Output:  ${fmt(sessionTokens.output)}\n  Total:   ${fmt(sessionTotal)}`
+      : `🪙 *Tokens — this session*\n  _No turns yet_`;
+
+    const allTimeTotal = allTime.allTimeInput + allTime.allTimeOutput;
+    const allTimeBlock = allTimeTotal > 0
+      ? `🪙 *Tokens — all time*\n  Input:   ${fmt(allTime.allTimeInput)}\n  Output:  ${fmt(allTime.allTimeOutput)}`
+      : `🪙 *Tokens — all time*\n  _No data yet_`;
+
+    const convBlock = `💬 *Conversations*\n  Today:     ${convStats.today} messages\n  This week: ${convStats.week} messages\n  Total log: ${convStats.total} messages _(last 200 retained)_`;
+
+    const memParts = Object.entries(memStats.byCategory)
+      .map(([cat, n]) => `${cat}: ${n}`)
+      .join(" · ");
+    const memBlock = `🧠 *Memory:* ${memStats.total} item${memStats.total !== 1 ? "s" : ""}` +
+      (memParts ? ` (${memParts})` : "");
+
+    const bundled = skills.filter((s) => s.source === "bundled").length;
+    const local = skills.filter((s) => s.source === "local").length;
+    const global = skills.filter((s) => s.source === "global").length;
+    const skillParts = [
+      bundled > 0 && `${bundled} bundled`,
+      local > 0 && `${local} local`,
+      global > 0 && `${global} global`,
+    ].filter(Boolean).join(" · ");
+    const skillBlock = `📚 *Skills:* ${skills.length} loaded${skillParts ? ` (${skillParts})` : ""}`;
+
+    const toolBlock = `🔧 *Tools:* ${tools.length} registered`;
+
+    const text = [modelLine, "", sessionBlock, "", allTimeBlock, "", convBlock, "", memBlock, skillBlock, toolBlock].join("\n");
+
+    await ctx.reply(text, { parse_mode: "Markdown" });
   });
 
   bot.command("cancel", async (ctx) => {

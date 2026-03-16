@@ -6,7 +6,7 @@ import { loadAgents, getAgentMeta, listSkills, type AgentMeta, type SkillMeta } 
 import { createPermissionHandler } from "./permissions.js";
 import { createTools } from "../tools/index.js";
 import { loadSessionId, saveSessionId, clearSessionId } from "../session-store.js";
-import { logConversation, getMemorySummary, getState, setState } from "../store/db.js";
+import { logConversation, getMemorySummary, getState, setState, logTokenUsage } from "../store/db.js";
 import { resolveModel, type RouteResult, type Tier } from "./router.js";
 
 export class CopilotManager {
@@ -27,6 +27,10 @@ export class CopilotManager {
   // Router state
   private _recentTiers: Tier[] = [];
   private _lastRouteResult: RouteResult | null = null;
+
+  // Token usage accumulators (reset on /reset)
+  private _sessionInputTokens = 0;
+  private _sessionOutputTokens = 0;
 
   constructor(bot: Bot, sendMessage: (text: string) => Promise<void>) {
     this.client = new CopilotClient();
@@ -197,11 +201,13 @@ export class CopilotManager {
       if (signal.aborted) { reject(new Error("Cancelled")); return; }
 
       let unsubDelta: (() => void) | null = null;
+      let unsubUsage: (() => void) | null = null;
       let unsubIdle: (() => void) | null = null;
       let unsubError: (() => void) | null = null;
 
       const cleanup = () => {
         unsubDelta?.();
+        unsubUsage?.();
         unsubIdle?.();
         unsubError?.();
       };
@@ -216,6 +222,14 @@ export class CopilotManager {
         const token = event.data.deltaContent;
         accumulated += token;
         onToken(token);
+      });
+
+      unsubUsage = this.session!.on("assistant.usage", (event) => {
+        const input = (event.data as { inputTokens?: number }).inputTokens ?? 0;
+        const output = (event.data as { outputTokens?: number }).outputTokens ?? 0;
+        this._sessionInputTokens += input;
+        this._sessionOutputTokens += output;
+        try { logTokenUsage(this._currentModel || "unknown", input, output); } catch { /* non-fatal */ }
       });
 
       unsubIdle = this.session!.on("session.idle", () => {
@@ -264,6 +278,8 @@ export class CopilotManager {
     this._processing = false;
     this._recentTiers = [];
     this._lastRouteResult = null;
+    this._sessionInputTokens = 0;
+    this._sessionOutputTokens = 0;
     console.log("[copilot] Session reset");
   }
 
@@ -281,6 +297,10 @@ export class CopilotManager {
 
   getLastRouteResult(): RouteResult | null {
     return this._lastRouteResult;
+  }
+
+  getSessionTokens(): { input: number; output: number } {
+    return { input: this._sessionInputTokens, output: this._sessionOutputTokens };
   }
 
   /** Returns metadata for all registered custom agents. */

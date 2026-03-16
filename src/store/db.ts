@@ -36,6 +36,13 @@ export function getDb(): Database.Database {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS token_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
   // Prune conversation log on startup
   db.prepare(`DELETE FROM conversation_log WHERE id NOT IN (SELECT id FROM conversation_log ORDER BY id DESC LIMIT 200)`).run();
@@ -131,4 +138,52 @@ export function getMemorySummary(): string {
 
 export function closeDb(): void {
   if (db) { db.close(); db = undefined; }
+}
+
+// ── Usage / Stats ──────────────────────────────────────────────────────────
+
+export function logTokenUsage(model: string, inputTokens: number, outputTokens: number): void {
+  getDb().prepare(`INSERT INTO token_usage (model, input_tokens, output_tokens) VALUES (?, ?, ?)`)
+    .run(model, inputTokens, outputTokens);
+}
+
+export interface TokenStats {
+  allTimeInput: number;
+  allTimeOutput: number;
+  todayInput: number;
+  todayOutput: number;
+}
+
+export function getTokenStats(): TokenStats {
+  const all = getDb().prepare(
+    `SELECT COALESCE(SUM(input_tokens),0) as i, COALESCE(SUM(output_tokens),0) as o FROM token_usage`
+  ).get() as { i: number; o: number };
+  const today = getDb().prepare(
+    `SELECT COALESCE(SUM(input_tokens),0) as i, COALESCE(SUM(output_tokens),0) as o FROM token_usage WHERE date(created_at) = date('now')`
+  ).get() as { i: number; o: number };
+  return { allTimeInput: all.i, allTimeOutput: all.o, todayInput: today.i, todayOutput: today.o };
+}
+
+export interface ConversationStats {
+  today: number;
+  week: number;
+  total: number;
+}
+
+export function getConversationStats(): ConversationStats {
+  const total = (getDb().prepare(`SELECT COUNT(*) as c FROM conversation_log WHERE role = 'user'`).get() as { c: number }).c;
+  const today = (getDb().prepare(`SELECT COUNT(*) as c FROM conversation_log WHERE role = 'user' AND date(ts) = date('now')`).get() as { c: number }).c;
+  const week = (getDb().prepare(`SELECT COUNT(*) as c FROM conversation_log WHERE role = 'user' AND ts >= datetime('now', '-7 days')`).get() as { c: number }).c;
+  return { today, week, total };
+}
+
+export interface MemoryStats {
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+export function getMemoryStats(): MemoryStats {
+  const total = (getDb().prepare(`SELECT COUNT(*) as c FROM memories`).get() as { c: number }).c;
+  const rows = getDb().prepare(`SELECT category, COUNT(*) as c FROM memories GROUP BY category`).all() as { category: string; c: number }[];
+  return { total, byCategory: Object.fromEntries(rows.map(r => [r.category, r.c])) };
 }
