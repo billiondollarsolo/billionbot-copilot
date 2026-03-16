@@ -1,0 +1,220 @@
+import type { Bot } from "grammy";
+import { InlineKeyboard } from "grammy";
+import type { CopilotManager } from "../copilot/manager.js";
+import { loadConfig, updateModel } from "../config.js";
+import { streamToTelegram } from "./streaming.js";
+import { getMemorySummary } from "../store/db.js";
+
+const HELP_TEXT = `🤖 *Personal AI Assistant*
+
+*Commands:*
+/help — Show this help message
+/reset — Start a fresh conversation \\(clears history\\)
+/agent — List agents and switch between them
+/skills — List loaded skills
+/tools — List available custom tools
+/mcp — List configured MCP servers
+/model \\<name\\> — Switch model \\(takes effect on next /reset\\)
+/memory — View stored memories
+/cancel — Cancel the current in\\-progress request
+
+*Any other message* is sent to the AI assistant\\.`.trim();
+
+export function setupHandlers(bot: Bot, manager: CopilotManager): void {
+  bot.command("help", async (ctx) => {
+    await ctx.reply(HELP_TEXT, { parse_mode: "MarkdownV2" });
+  });
+
+  bot.command("reset", async (ctx) => {
+    const msg = await ctx.reply("🔄 Resetting session…");
+    try {
+      await manager.reset();
+      await ctx.api.editMessageText(
+        msg.chat.id,
+        msg.message_id,
+        "✅ Session reset. Fresh conversation started."
+      );
+    } catch (err) {
+      await ctx.api.editMessageText(
+        msg.chat.id,
+        msg.message_id,
+        `❌ Reset failed: ${err}`
+      );
+    }
+  });
+
+  bot.command("skills", async (ctx) => {
+    const skills = manager.listSkills();
+    if (skills.length === 0) {
+      await ctx.reply("No skills found in the skills/ directory.");
+      return;
+    }
+    const list = skills
+      .map((s) => {
+        const firstLine = s.description.split("\n")[0].trim();
+        return `• \`${s.name}\` — ${firstLine}`;
+      })
+      .join("\n");
+    await ctx.reply(`📚 *Skills:*\n${list}`, { parse_mode: "Markdown" });
+  });
+
+  bot.command("tools", async (ctx) => {
+    const tools = manager.getTools();
+    if (tools.length === 0) {
+      await ctx.reply("No custom tools registered.");
+      return;
+    }
+    const list = tools.map((t) => `• \`${t}\``).join("\n");
+    await ctx.reply(`🔧 *Custom tools:*\n${list}`, {
+      parse_mode: "Markdown",
+    });
+  });
+
+  bot.command("mcp", async (ctx) => {
+    const servers = manager.getMcpServers();
+    if (servers.length === 0) {
+      await ctx.reply(
+        "No MCP servers configured. Edit `mcp-servers.json` to add some.",
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    const list = servers.map((s) => `• \`${s}\``).join("\n");
+    await ctx.reply(`🔌 *MCP servers:*\n${list}`, {
+      parse_mode: "Markdown",
+    });
+  });
+
+  bot.command("agent", async (ctx) => {
+    const args = ctx.match?.trim();
+
+    if (args) {
+      // /agent <name> — direct switch
+      const target = args === "default" ? null : args;
+      try {
+        if (target === null) {
+          await manager.deselectAgent();
+          await ctx.reply("✅ Switched to built-in Copilot agent.");
+        } else {
+          await manager.switchAgent(target);
+          const agents = manager.listAgents();
+          const meta = agents.find((a) => a.name === target);
+          await ctx.reply(
+            `✅ Switched to *${meta?.displayName ?? target}*`,
+            { parse_mode: "Markdown" }
+          );
+        }
+      } catch (err) {
+        await ctx.reply(`❌ ${err}`);
+      }
+      return;
+    }
+
+    // /agent — show current + inline keyboard
+    const agents = manager.listAgents();
+    const current = await manager.getCurrentAgent();
+
+    const currentLabel = current
+      ? (agents.find((a) => a.name === current)?.displayName ?? current)
+      : "Copilot (built-in)";
+
+    let text = `🤖 *Active agent:* ${currentLabel}\n\n`;
+    if (agents.length === 0) {
+      text += "_No custom agents found in agents/ directory._";
+      await ctx.reply(text, { parse_mode: "Markdown" });
+      return;
+    }
+
+    text += "*Available agents:*";
+
+    const kb = new InlineKeyboard();
+    for (const agent of agents) {
+      const active = agent.name === current;
+      const label = `${active ? "✅ " : ""}${agent.displayName}${agent.description ? ` — ${agent.description}` : ""}`;
+      kb.text(label, `agent:select:${agent.name}`).row();
+    }
+    // Always offer a way back to built-in Copilot
+    kb.text(current === null ? "✅ Copilot (built-in)" : "Copilot (built-in)", "agent:deselect");
+
+    await ctx.reply(text, { parse_mode: "Markdown", reply_markup: kb });
+  });
+
+  // Inline keyboard callbacks for agent switching
+  bot.on("callback_query:data", async (ctx) => {
+    const data = ctx.callbackQuery.data;
+    if (!data.startsWith("agent:")) return;
+
+    await ctx.answerCallbackQuery();
+
+    try {
+      if (data === "agent:deselect") {
+        await manager.deselectAgent();
+        await ctx.editMessageText("✅ Switched to built-in Copilot agent.");
+      } else if (data.startsWith("agent:select:")) {
+        const name = data.slice("agent:select:".length);
+        await manager.switchAgent(name);
+        const agents = manager.listAgents();
+        const meta = agents.find((a) => a.name === name);
+        await ctx.editMessageText(
+          `✅ Switched to *${meta?.displayName ?? name}*`,
+          { parse_mode: "Markdown" }
+        );
+      }
+    } catch (err) {
+      await ctx.editMessageText(`❌ ${err}`);
+    }
+  });
+
+  bot.command("model", async (ctx) => {
+    const args = ctx.match?.trim();
+    if (!args) {
+      const config = loadConfig();
+      await ctx.reply(
+        `Current model: \`${config.copilotModel}\`\nUse \`/model <name>\` to change it (takes effect after \`/reset\`).`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    updateModel(args);
+    await ctx.reply(
+      `✅ Model set to \`${args}\`. Use \`/reset\` to apply.`,
+      { parse_mode: "Markdown" }
+    );
+  });
+
+  bot.command("memory", async (ctx) => {
+    const summary = getMemorySummary();
+    if (!summary) {
+      await ctx.reply("No memories stored yet\\. The assistant will remember things as you chat\\.", {
+        parse_mode: "MarkdownV2",
+      });
+      return;
+    }
+    // summary uses **bold** markdown — convert it
+    const { toTelegramMarkdown } = await import("./formatter.js");
+    const formatted = toTelegramMarkdown(summary);
+    await ctx.reply(`🧠 *Stored Memories:*\n\n${formatted}`, {
+      parse_mode: "MarkdownV2",
+    });
+  });
+
+  bot.command("cancel", async (ctx) => {
+    try {
+      manager.cancel();
+      await ctx.reply("✅ Request cancelled\\.", { parse_mode: "MarkdownV2" });
+    } catch {
+      await ctx.reply("Nothing to cancel\\.", { parse_mode: "MarkdownV2" });
+    }
+  });
+
+  // All other text messages → stream to Copilot
+  bot.on("message:text", async (ctx) => {
+    const prompt = ctx.message.text.trim();
+    if (!prompt) return;
+    try {
+      await streamToTelegram(ctx, manager, prompt);
+    } catch (err) {
+      await ctx.reply(`❌ Error: ${err}`);
+    }
+  });
+}

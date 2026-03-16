@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.env
+.copilot-session
+*.js.map

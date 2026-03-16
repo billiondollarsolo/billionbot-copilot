@@ -1,0 +1,28 @@
+{
+  "name": "bds-copilot-claw",
+  "version": "0.1.0",
+  "description": "Personal AI assistant on the GitHub Copilot SDK, accessible via Telegram",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "postinstall": "npx playwright install chromium || true"
+  },
+  "dependencies": {
+    "@github/copilot-sdk": "latest",
+    "better-sqlite3": "^12.8.0",
+    "dotenv": "^16.4.0",
+    "grammy": "^1.31.0",
+    "playwright": "^1.58.2"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

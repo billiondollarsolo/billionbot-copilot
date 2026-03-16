@@ -1,0 +1,332 @@
+import { CopilotClient } from "@github/copilot-sdk";
+import type { CopilotSession, CustomAgentConfig } from "@github/copilot-sdk";
+import type { Bot } from "grammy";
+import { loadConfig, updateModel } from "../config.js";
+import { loadAgents, getAgentMeta, listSkills, type AgentMeta, type SkillMeta } from "./agents.js";
+import { createPermissionHandler } from "./permissions.js";
+import { createTools } from "../tools/index.js";
+import { loadSessionId, saveSessionId, clearSessionId } from "../session-store.js";
+import { logConversation, getMemorySummary, getState, setState } from "../store/db.js";
+import { resolveModel, type RouteResult, type Tier } from "./router.js";
+
+export class CopilotManager {
+  private client: CopilotClient;
+  private session: CopilotSession | null = null;
+  private sendMessage: (text: string) => Promise<void>;
+  private bot: Bot;
+  private _agents: CustomAgentConfig[] = [];
+  private _currentModel: string = "";
+
+  // Message queue — serialises concurrent requests
+  private _queue: Array<() => Promise<void>> = [];
+  private _processing = false;
+
+  // Cancellation
+  private _abortController: AbortController | null = null;
+
+  // Router state
+  private _recentTiers: Tier[] = [];
+  private _lastRouteResult: RouteResult | null = null;
+
+  constructor(bot: Bot, sendMessage: (text: string) => Promise<void>) {
+    this.client = new CopilotClient();
+    this.sendMessage = sendMessage;
+    this.bot = bot;
+  }
+
+  async start(): Promise<void> {
+    try {
+      await this.client.start();
+    } catch (err) {
+      throw new Error(
+        `Failed to start Copilot CLI. Is 'gh' installed and authenticated?\n${err}`
+      );
+    }
+    await this._createOrResumeSession();
+  }
+
+  private async _createOrResumeSession(): Promise<void> {
+    const config = loadConfig();
+    this._agents = loadAgents();
+    this._currentModel = config.copilotModel;
+
+    const tools = createTools({
+      sendMessage: this.sendMessage,
+      getModel: () => this._currentModel,
+      setModel: (m: string) => {
+        this._currentModel = m;
+        if (config.persistModel !== false) {
+          updateModel(m);
+          setState("current_model", m);
+        }
+      },
+    });
+
+    const onPermissionRequest = createPermissionHandler(
+      this.bot,
+      config.allowedUserId
+    );
+
+    const sessionConfig = {
+      model: this._currentModel,
+      tools,
+      onPermissionRequest,
+      mcpServers: config.mcpServers,
+      customAgents: this._agents,
+      skillDirectories: config.skillDirectories,
+      streaming: true,
+    };
+
+    const savedId = loadSessionId();
+    if (savedId) {
+      try {
+        this.session = await this.client.resumeSession(savedId, sessionConfig);
+        console.log(`[copilot] Resumed session: ${this.session.sessionId}`);
+      } catch {
+        console.warn("[copilot] Failed to resume session — creating new one");
+        clearSessionId();
+        this.session = await this.client.createSession(sessionConfig);
+        saveSessionId(this.session.sessionId);
+        console.log(`[copilot] Created session: ${this.session.sessionId}`);
+      }
+    } else {
+      this.session = await this.client.createSession(sessionConfig);
+      saveSessionId(this.session.sessionId);
+      console.log(`[copilot] Created session: ${this.session.sessionId}`);
+    }
+
+    // Restore persisted model if available
+    const persistedModel = getState("current_model");
+    if (persistedModel && persistedModel !== this._currentModel) {
+      this._currentModel = persistedModel;
+    }
+
+    // Auto-select the default agent if configured
+    if (config.defaultAgent) {
+      const found = this._agents.find((a) => a.name === config.defaultAgent);
+      if (found) {
+        try {
+          await this.session.rpc.agent.select({ name: found.name });
+          console.log(`[copilot] Default agent selected: ${found.name}`);
+        } catch (err) {
+          console.warn(`[copilot] Failed to select default agent '${found.name}': ${err}`);
+        }
+      } else {
+        console.warn(`[copilot] DEFAULT_AGENT='${config.defaultAgent}' not found`);
+      }
+    }
+  }
+
+  private _enqueue(fn: () => Promise<void>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this._queue.push(async () => {
+        try { await fn(); resolve(); }
+        catch (err) { reject(err); }
+      });
+      void this._drain();
+    });
+  }
+
+  private async _drain(): Promise<void> {
+    if (this._processing) return;
+    this._processing = true;
+    while (this._queue.length > 0) {
+      const fn = this._queue.shift()!;
+      try { await fn(); } catch { /* individual rejection handled inside _enqueue */ }
+    }
+    this._processing = false;
+  }
+
+  async ask(
+    prompt: string,
+    onToken: (text: string) => void
+  ): Promise<void> {
+    return this._enqueue(() => this._doAsk(prompt, onToken));
+  }
+
+  private async _buildPromptWithMemory(prompt: string): Promise<string> {
+    try {
+      const memorySummary = getMemorySummary();
+      if (!memorySummary) return prompt;
+      const memBlock = `[Memory context]\n${memorySummary}\n[End memory context]\n\n`;
+      return memBlock + prompt;
+    } catch {
+      return prompt;
+    }
+  }
+
+  private async _doAsk(
+    prompt: string,
+    onToken: (text: string) => void
+  ): Promise<void> {
+    if (!this.session) throw new Error("Session not initialized");
+
+    // Auto-route model
+    try {
+      const routeResult = await resolveModel(
+        prompt,
+        this._currentModel,
+        this._recentTiers,
+        this.client
+      );
+      this._lastRouteResult = routeResult;
+      if (routeResult.switched) {
+        this._currentModel = routeResult.model;
+        console.log(`[router] Switched to ${routeResult.model} (${routeResult.tier ?? routeResult.overrideName})`);
+      }
+      if (routeResult.tier) {
+        this._recentTiers = [routeResult.tier, ...this._recentTiers].slice(0, 5);
+      }
+    } catch (err) {
+      console.warn("[router] Error resolving model, continuing:", err);
+    }
+
+    // Inject memory into prompt
+    const fullPrompt = await this._buildPromptWithMemory(prompt);
+
+    // Log user turn
+    logConversation("user", prompt, "telegram");
+
+    // Set up cancellation
+    this._abortController = new AbortController();
+    const { signal } = this._abortController;
+
+    let accumulated = "";
+
+    await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) { reject(new Error("Cancelled")); return; }
+
+      let unsubDelta: (() => void) | null = null;
+      let unsubIdle: (() => void) | null = null;
+      let unsubError: (() => void) | null = null;
+
+      const cleanup = () => {
+        unsubDelta?.();
+        unsubIdle?.();
+        unsubError?.();
+      };
+
+      const onAbort = () => {
+        cleanup();
+        reject(new Error("Cancelled"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+
+      unsubDelta = this.session!.on("assistant.message_delta", (event) => {
+        const token = event.data.deltaContent;
+        accumulated += token;
+        onToken(token);
+      });
+
+      unsubIdle = this.session!.on("session.idle", () => {
+        signal.removeEventListener("abort", onAbort);
+        cleanup();
+        resolve();
+      });
+
+      unsubError = this.session!.on("session.error", (event) => {
+        signal.removeEventListener("abort", onAbort);
+        cleanup();
+        reject(new Error(`Copilot error: ${JSON.stringify(event.data)}`));
+      });
+
+      this.session!.send({ prompt: fullPrompt }).catch((err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        cleanup();
+        reject(err);
+      });
+    });
+
+    this._abortController = null;
+
+    // Log assistant turn
+    if (accumulated) {
+      logConversation("assistant", accumulated, "copilot");
+    }
+  }
+
+  /** Cancels the in-progress request (if any). */
+  cancel(): void {
+    if (this._abortController) {
+      this._abortController.abort();
+      this._abortController = null;
+    }
+  }
+
+  async reset(): Promise<void> {
+    const oldSession = this.session;
+    clearSessionId();
+    await this._createOrResumeSession();
+    if (oldSession) {
+      try { await oldSession.disconnect(); } catch { /* best-effort */ }
+    }
+    this._queue = [];
+    this._processing = false;
+    this._recentTiers = [];
+    this._lastRouteResult = null;
+    console.log("[copilot] Session reset");
+  }
+
+  getTools(): string[] {
+    return createTools({ sendMessage: this.sendMessage }).map((t) => t.name);
+  }
+
+  getMcpServers(): string[] {
+    return Object.keys(loadConfig().mcpServers);
+  }
+
+  getCurrentModel(): string {
+    return this._currentModel;
+  }
+
+  getLastRouteResult(): RouteResult | null {
+    return this._lastRouteResult;
+  }
+
+  /** Returns metadata for all registered custom agents. */
+  listAgents(): AgentMeta[] {
+    return getAgentMeta(this._agents);
+  }
+
+  /** Lists all skills loaded from bundled, local, and global skill directories. */
+  listSkills(): SkillMeta[] {
+    return listSkills();
+  }
+
+  /** Returns the currently active agent name, or null if using built-in Copilot. */
+  async getCurrentAgent(): Promise<string | null> {
+    if (!this.session) return null;
+    try {
+      const result = await this.session.rpc.agent.getCurrent();
+      return result.agent?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Switches to a named custom agent. Throws if not found or RPC fails. */
+  async switchAgent(name: string): Promise<void> {
+    if (!this.session) throw new Error("Session not initialized");
+    const found = this._agents.find((a) => a.name === name);
+    if (!found) {
+      throw new Error(`Agent '${name}' not found. Available: ${this._agents.map((a) => a.name).join(", ") || "none"}`);
+    }
+    await this.session.rpc.agent.select({ name });
+    console.log(`[copilot] Switched to agent: ${name}`);
+  }
+
+  /** Returns to the built-in Copilot agent (deselects any custom agent). */
+  async deselectAgent(): Promise<void> {
+    if (!this.session) throw new Error("Session not initialized");
+    await this.session.rpc.agent.deselect();
+    console.log("[copilot] Deselected custom agent");
+  }
+
+  async stop(): Promise<void> {
+    this.cancel();
+    if (this.session) {
+      try { await this.session.disconnect(); } catch { /* ignore */ }
+    }
+    await this.client.stop();
+  }
+}
