@@ -1,20 +1,19 @@
 import Database from "better-sqlite3";
 import { join } from "path";
-import { homedir } from "os";
 import { mkdirSync, existsSync, chmodSync } from "fs";
-
-const BDS_HOME = join(homedir(), ".bds");
-const DB_PATH = join(BDS_HOME, "db.sqlite");
+import { loadConfig } from "../config.js";
 
 let db: Database.Database | undefined;
 let logInsertCount = 0;
 
 export function getDb(): Database.Database {
   if (db) return db;
-  if (!existsSync(BDS_HOME)) mkdirSync(BDS_HOME, { recursive: true, mode: 0o700 });
-  db = new Database(DB_PATH);
+  const botHome = loadConfig().botHome;
+  const dbPath = join(botHome, "db.sqlite");
+  if (!existsSync(botHome)) mkdirSync(botHome, { recursive: true, mode: 0o700 });
+  db = new Database(dbPath);
   // Restrict DB file to owner-only after creation
-  chmodSync(DB_PATH, 0o600);
+  chmodSync(dbPath, 0o600);
   db.pragma("journal_mode = WAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS max_state (
@@ -44,8 +43,9 @@ export function getDb(): Database.Database {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  // Prune conversation log on startup
-  db.prepare(`DELETE FROM conversation_log WHERE id NOT IN (SELECT id FROM conversation_log ORDER BY id DESC LIMIT 200)`).run();
+  // Prune conversation log on startup (parameterized to prevent injection)
+  const maxTurns = loadConfig().logMaxTurns;
+  db.prepare(`DELETE FROM conversation_log WHERE id NOT IN (SELECT id FROM conversation_log ORDER BY id DESC LIMIT ?)`).run(maxTurns);
   return db;
 }
 
@@ -66,7 +66,8 @@ export function logConversation(role: "user" | "assistant" | "system", content: 
   getDb().prepare(`INSERT INTO conversation_log (role, content, source) VALUES (?, ?, ?)`).run(role, content, source);
   logInsertCount++;
   if (logInsertCount % 50 === 0) {
-    getDb().prepare(`DELETE FROM conversation_log WHERE id NOT IN (SELECT id FROM conversation_log ORDER BY id DESC LIMIT 200)`).run();
+    const maxTurns = loadConfig().logMaxTurns;
+    getDb().prepare(`DELETE FROM conversation_log WHERE id NOT IN (SELECT id FROM conversation_log ORDER BY id DESC LIMIT ?)`).run(maxTurns);
   }
 }
 

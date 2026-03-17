@@ -1,13 +1,43 @@
 import { CopilotClient } from "@github/copilot-sdk";
 import type { CopilotSession, CustomAgentConfig } from "@github/copilot-sdk";
 import type { Bot } from "grammy";
+import { readdirSync, statSync } from "fs";
+import { join, relative } from "path";
 import { loadConfig, updateModel } from "../config.js";
 import { loadAgents, getAgentMeta, listSkills, type AgentMeta, type SkillMeta } from "./agents.js";
 import { createPermissionHandler } from "./permissions.js";
 import { createTools } from "../tools/index.js";
 import { loadSessionId, saveSessionId, clearSessionId } from "../session-store.js";
 import { logConversation, getMemorySummary, getState, setState, logTokenUsage } from "../store/db.js";
-import { resolveModel, type RouteResult, type Tier } from "./router.js";
+import { resolveModel, resetRouterState, type RouteResult, type Tier } from "./router.js";
+import { stopClassifier } from "./classifier.js";
+
+const WORKSPACE_SKIP = new Set(["node_modules", ".git"]);
+const WORKSPACE_MAX_FILES = 200;
+
+function listWorkspaceFiles(dir: string): string[] {
+  const files: string[] = [];
+  function walk(current: string) {
+    if (files.length >= WORKSPACE_MAX_FILES) return;
+    let entries: string[];
+    try { entries = readdirSync(current); } catch { return; }
+    for (const entry of entries) {
+      if (entry.startsWith(".") || WORKSPACE_SKIP.has(entry)) continue;
+      const full = join(current, entry);
+      let stat;
+      try { stat = statSync(full); } catch { continue; }
+      if (stat.isDirectory()) {
+        walk(full);
+      } else {
+        if (entry === "README.md" && current === dir) continue;
+        files.push(relative(dir, full));
+        if (files.length >= WORKSPACE_MAX_FILES) return;
+      }
+    }
+  }
+  walk(dir);
+  return files;
+}
 
 export class CopilotManager {
   private client: CopilotClient;
@@ -33,7 +63,8 @@ export class CopilotManager {
   private _sessionOutputTokens = 0;
 
   constructor(bot: Bot, sendMessage: (text: string) => Promise<void>) {
-    this.client = new CopilotClient();
+    const ghToken = process.env.GH_TOKEN;
+    this.client = new CopilotClient(ghToken ? { githubToken: ghToken } : {});
     this.sendMessage = sendMessage;
     this.bot = bot;
   }
@@ -43,7 +74,7 @@ export class CopilotManager {
       await this.client.start();
     } catch (err) {
       throw new Error(
-        `Failed to start Copilot CLI. Is 'gh' installed and authenticated?\n${err}`
+        `Failed to start Copilot CLI. Is 'gh' installed and authenticated (or GH_TOKEN set)?\n${err}`
       );
     }
     await this._createOrResumeSession();
@@ -148,15 +179,24 @@ export class CopilotManager {
     return this._enqueue(() => this._doAsk(prompt, onToken));
   }
 
-  private async _buildPromptWithMemory(prompt: string): Promise<string> {
+  private async _buildPromptWithContext(prompt: string): Promise<string> {
+    const blocks: string[] = [];
     try {
       const memorySummary = getMemorySummary();
-      if (!memorySummary) return prompt;
-      const memBlock = `[Memory context]\n${memorySummary}\n[End memory context]\n\n`;
-      return memBlock + prompt;
-    } catch {
-      return prompt;
-    }
+      if (memorySummary) {
+        blocks.push(`[Memory context]\n${memorySummary}\n[End memory context]`);
+      }
+    } catch { /* non-fatal */ }
+
+    try {
+      const wsDir = loadConfig().workspaceDir;
+      const files = listWorkspaceFiles(wsDir);
+      if (files.length > 0) {
+        blocks.push(`[Workspace]\n${files.join("\n")}\n[End workspace]`);
+      }
+    } catch { /* non-fatal */ }
+
+    return blocks.length > 0 ? blocks.join("\n\n") + "\n\n" + prompt : prompt;
   }
 
   private async _doAsk(
@@ -185,8 +225,8 @@ export class CopilotManager {
       console.warn("[router] Error resolving model, continuing:", err);
     }
 
-    // Inject memory into prompt
-    const fullPrompt = await this._buildPromptWithMemory(prompt);
+    // Inject memory and workspace context into prompt
+    const fullPrompt = await this._buildPromptWithContext(prompt);
 
     // Log user turn
     logConversation("user", prompt, "telegram");
@@ -268,6 +308,7 @@ export class CopilotManager {
   }
 
   async reset(): Promise<void> {
+    stopClassifier(); // destroy classifier session before creating new one
     const oldSession = this.session;
     clearSessionId();
     await this._createOrResumeSession();
@@ -280,6 +321,7 @@ export class CopilotManager {
     this._lastRouteResult = null;
     this._sessionInputTokens = 0;
     this._sessionOutputTokens = 0;
+    resetRouterState(); // reset cooldown counter
     console.log("[copilot] Session reset");
   }
 
@@ -344,6 +386,7 @@ export class CopilotManager {
 
   async stop(): Promise<void> {
     this.cancel();
+    stopClassifier(); // clean up classifier session
     if (this.session) {
       try { await this.session.disconnect(); } catch { /* ignore */ }
     }

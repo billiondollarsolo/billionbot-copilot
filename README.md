@@ -1,13 +1,19 @@
-# billionbot
+# billionbot-copilot
 
-A personal AI assistant powered by the [GitHub Copilot SDK](https://github.com/github/copilot-sdk), accessible via Telegram. Supports multiple named agents (personas), persistent long-term memory, auto model routing, browser automation, agent skills, and MCP server integration.
+A personal AI assistant built by me, [MJ](https://github.com/mjtechguy), as part of the [Billion Dollar Solo](https://github.com/billiondollarsolo) project. BillionBot Copilot is powered by the [GitHub Copilot SDK](https://github.com/github/copilot-sdk), accessible via Telegram. Supports multiple named agents (personas), persistent long-term memory, auto model routing, browser automation, agent skills, and MCP server integration.
+
+## Warning
+
+Consider this an early prototype and not production-ready. The assistant can execute powerful tools and commands, so only run it if you understand the code and trust it with your system. Always review its suggestions before allowing it to execute any actions.
+
+I just made it today (March 16, 2026) so it’s very rough around the edges, but I’m excited to iterate on it and add more features. And also, since it was just born, it's hasn't really been tested extensively. Contributions welcome!
 
 ## Features
 
 - **Long-term memory** — the assistant remembers preferences, facts, projects, people, and routines across sessions using SQLite; use `/memory` to inspect what it knows
 - **Auto model routing** — automatically picks fast/standard/premium model per message via a GPT-4.1 classifier; no manual switching needed for most cases
-- **Multiple agents** — define personas in `agents/`, switch between them from Telegram without resetting the session
-- **Agent skills** — drop `SKILL.md` folders into `skills/` (bundled), `~/.bds/skills/` (personal), or `~/.agents/skills/` (global) to teach the AI new workflows
+- **Multiple agents** — define personas in `billionbot/agents/`, switch between them from Telegram without resetting the session
+- **Agent skills** — drop `SKILL.md` folders into `billionbot/skills/` to teach the AI new workflows
 - **Browser automation** — 8 Playwright-based tools: navigate, snapshot, click, fill, screenshot, eval, extract text, close
 - **Message queue** — concurrent messages are serialised; no duplicate responses or race conditions
 - **Conversation logging** — every turn logged to SQLite for context continuity
@@ -21,35 +27,64 @@ A personal AI assistant powered by the [GitHub Copilot SDK](https://github.com/g
 - Single-user whitelist (private bot)
 - Process guards — unhandled rejections and uncaught exceptions are logged, never crash the bot
 
-## Prerequisites
+## Running billionbot
 
-- Node.js ≥ 20
-- `gh` CLI installed and authenticated: `gh auth login`
-- A Telegram bot token from [@BotFather](https://t.me/BotFather)
-- Your Telegram user ID (message [@userinfobot](https://t.me/userinfobot))
+Three ways to run it. Pick one.
 
-## Setup
+### Option A — Dev mode (native, no build step)
+
+Best for: local development, trying it out.
+
+**Prerequisites:** Node.js ≥ 20, a Telegram bot token, your Telegram user ID, a GitHub PAT with Copilot access.
 
 ```bash
-# 1. Install dependencies (also installs Playwright browser)
-npm install
+# 1. First-time setup (checks prereqs, installs deps, seeds .env)
+./setup.sh
 
-# 2. Configure environment
-cp .env.example .env
-# Edit .env and fill in TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_USER_ID
+# 2. Fill in your credentials
+nano .env   # set TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_ID, GH_TOKEN
 
-# 3. (Optional) Set default agent
-# Add DEFAULT_AGENT=bds1 to .env (must match a directory name in agents/)
-
-# 4. Run
+# 3. Start
 npm run dev
 ```
 
-> **Note (browser tools):** Playwright downloads Chromium automatically but requires system libraries on Linux. If browser tools fail, install them:
+> **Linux browser tools:** Playwright Chromium requires system libs. If browser tools fail:
 > ```bash
 > sudo apt-get install -y libnspr4 libnss3 libatk1.0-0t64 libdbus-1-3 libatspi2.0-0t64 \
 >   libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libxkbcommon0 libasound2t64
 > ```
+
+---
+
+### Option B — Native daemon (pm2, persistent)
+
+Best for: running on a server or home machine without Docker. Survives reboots and crashes.
+
+```bash
+# 1. First-time setup
+./setup.sh
+nano .env   # fill in credentials
+
+# 2. Build
+npm run build
+
+# 3. Install pm2 and start
+npm install -g pm2
+pm2 start ecosystem.config.cjs
+
+# 4. Persist across reboots
+pm2 save
+pm2 startup   # run the command it prints
+
+# Useful commands
+pm2 logs billionbot      # tail logs
+pm2 restart billionbot   # restart (after npm run build or .env changes)
+pm2 status               # show running processes
+```
+
+Full pm2 guide: [docs/setup.md](docs/setup.md)
+
+---
 
 ## Bot Commands
 
@@ -61,8 +96,8 @@ npm run dev
 | `/cancel` | Cancel the current in-progress request |
 | `/agent` | List agents and switch between them (inline keyboard) |
 | `/agent <name>` | Switch directly to a named agent |
-| `/skills` | List all loaded skills (bundled + personal + global) |
-| `/skills <name>` | Show full description and source for a specific skill |
+| `/skills` | List all loaded skills from `billionbot/skills/` |
+| `/skills <name>` | Show full description for a specific skill |
 | `/usage` | Show token usage, message stats, memory count, and model routing |
 | `/memory` | View everything the assistant has remembered about you |
 | `/tools` | List available custom tools |
@@ -71,7 +106,7 @@ npm run dev
 
 ## Memory System
 
-The assistant proactively remembers things you tell it. Memory is stored in `~/.bds/db.sqlite` and loaded into every conversation.
+The assistant proactively remembers things you tell it. Memory is stored in `billionbot/db.sqlite` and loaded into every conversation.
 
 **Memory categories:**
 
@@ -104,7 +139,7 @@ Every message is automatically classified and routed to the best model:
 
 | Tier | Model | Used for |
 |------|-------|---------|
-| `fast` | `gpt-5.4` | Greetings, simple yes/no, acknowledgments, casual chat |
+| `fast` | `gpt-4.1` | Greetings, simple yes/no, acknowledgments, casual chat |
 | `standard` | `claude-sonnet-4.6` | Coding, file ops, tool usage, moderate reasoning |
 | `premium` | `claude-opus-4.6` | Architecture, deep analysis, complex debugging |
 
@@ -119,12 +154,12 @@ To manually pin a model for the session:
 
 ## Agents
 
-Agents are named personas stored in the `agents/` directory. Each agent is a subdirectory containing an `AGENT.md` file and optional config files.
+Agents are named personas stored in `billionbot/agents/`. Each agent is a subdirectory containing an `AGENT.md` file and optional config files.
 
 ### Creating an agent
 
 ```
-agents/
+billionbot/agents/
   my-agent/
     AGENT.md           ← required: persona and instructions
     mcp-servers.json   ← optional: MCP servers specific to this agent
@@ -166,7 +201,7 @@ Use `null` (or omit the file) to allow all tools.
 ### Switching agents from Telegram
 
 - **`/agent`** — opens an inline keyboard listing all available agents. Tap one to switch instantly (no reset needed). A ✅ marks the currently active agent.
-- **`/agent <name>`** — switch directly, e.g. `/agent bds1`
+- **`/agent <name>`** — switch directly, e.g. `/agent billionbot`
 - **`/agent default`** — deselect and return to the built-in Copilot agent
 
 Agent switching takes effect immediately on the next message. The active agent persists until you switch again or `/reset`.
@@ -176,20 +211,18 @@ Agent switching takes effect immediately on the next message. The active agent p
 Add to `.env`:
 
 ```
-DEFAULT_AGENT=bds1
+DEFAULT_AGENT=billionbot
 ```
 
 This agent is automatically selected on every startup and after every `/reset`.
 
 ## Skills
 
-Skills are folders of instructions that the AI loads when relevant. Three directories are scanned automatically:
+Skills are folders of instructions that the AI loads when relevant. All skills live in `billionbot/skills/` — both shipped defaults and your own:
 
 | Directory | Source | Purpose |
 |-----------|--------|---------|
-| `skills/` (repo) | Bundled | Ships with the bot; version-controlled |
-| `~/.bds/skills/` | Personal | Your own skills; created via `learn_skill` tool or manually |
-| `~/.agents/skills/` | Global | Shared with other Copilot CLI tools |
+| `billionbot/skills/` | Shipped + personal | Ships with the bot; add your own alongside |
 
 ### Bundled skills
 
@@ -221,12 +254,12 @@ Skills are folders of instructions that the AI loads when relevant. Three direct
 **Option 1 — Ask the assistant:**
 > "Save a skill called code-review that does X"
 
-The `learn_skill` tool creates `~/.bds/skills/code-review/SKILL.md` automatically.
+The `learn_skill` tool creates `billionbot/skills/code-review/SKILL.md` automatically.
 
 **Option 2 — Manually:**
 
 ```
-~/.bds/skills/
+billionbot/skills/
   my-skill/
     SKILL.md
 ```
@@ -267,7 +300,7 @@ The browser starts lazily on first use and is shared across tool calls in a sess
 
 ### Global MCP servers
 
-Edit `mcp-servers.json` — available to all agents:
+Edit `billionbot/mcp-servers.json` — available to all agents:
 
 ```json
 [
@@ -283,18 +316,59 @@ Edit `mcp-servers.json` — available to all agents:
 
 ### Per-agent MCP servers
 
-Add `agents/<name>/mcp-servers.json` with the same format. These are only available when that agent is active.
+Add `billionbot/agents/<name>/mcp-servers.json` with the same format. These are only available when that agent is active.
 
 ## Data & Storage
 
-All persistent data lives in `~/.bds/`:
+All data lives in `billionbot/`:
 
-| File | Contents |
-|------|----------|
-| `~/.bds/db.sqlite` | Session state, memories, conversation log |
-| `~/.bds/skills/` | Personally created skills |
+| Path | Contents | Git |
+|------|----------|-----|
+| `billionbot/agents/` | Agent personas (shipped + custom) | ✅ tracked |
+| `billionbot/skills/` | Skills (shipped + custom) | ✅ tracked |
+| `billionbot/mcp-servers.json` | MCP server config | ✅ tracked |
+| `billionbot/db.sqlite` | Session state, memories, conversation log | 🚫 gitignored |
+| `billionbot/workspace/` | AI-generated files, shell working dir | 🚫 gitignored |
 
-The SQLite database uses WAL mode and auto-prunes conversation logs to the last 200 turns.
+The `run_shell_command` tool defaults to `billionbot/workspace/`.
+
+### Option C — Docker (recommended for servers)
+
+Multi-stage image: includes Chromium, gh CLI, and all runtime deps. One bind mount for all data.
+
+**Prerequisites:** [Docker](https://docs.docker.com/get-docker/) with the Compose plugin.
+
+```bash
+# 1. Ensure the workspace directory exists (gitignored, bind-mounted in Docker)
+mkdir -p ./billionbot/workspace
+
+# 2. Configure environment
+cp .env.example .env
+# Edit .env and fill in:
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_ID, GH_TOKEN
+
+# 3. Start
+docker compose up -d
+```
+
+**Volume:**
+
+| Host path | Container path | Purpose |
+|-----------|---------------|---------|
+| `./billionbot/` | `/billionbot/` | Everything: agents, skills, config, DB, workspace |
+
+The bot uses Telegram long polling (outbound-only) — no ports need to be exposed.
+
+**Useful commands:**
+
+```bash
+docker compose logs -f              # tail logs
+docker compose restart              # restart (picks up agent/skill edits)
+docker compose down                 # stop
+docker compose up -d --build        # rebuild after code changes
+```
+
+Full Docker guide: [docs/docker.md](docs/docker.md)
 
 ## Environment Variables
 
@@ -302,5 +376,44 @@ The SQLite database uses WAL mode and auto-prunes conversation logs to the last 
 |----------|----------|---------|-------------|
 | `TELEGRAM_BOT_TOKEN` | ✅ | — | Token from @BotFather |
 | `TELEGRAM_ALLOWED_USER_ID` | ✅ | — | Your numeric Telegram user ID |
-| `COPILOT_MODEL` | No | `gpt-5.2-codex` | Starting model (auto-router may override) |
+| `GH_TOKEN` | ✅ (Docker) | — | GitHub PAT with Copilot access (scopes: `read:user`, `copilot`). Serves two purposes: authenticates the `gh` CLI in Docker, **and** is passed directly to the Copilot SDK to bypass `gh auth` entirely. [Generate here](https://github.com/settings/tokens) |
+| `COPILOT_MODEL` | No | `gpt-5.4` | Starting model (auto-router may override) |
 | `DEFAULT_AGENT` | No | — | Agent name to auto-select on startup |
+| `ROUTER_ENABLED` | No | `true` | Set `false` to disable auto-routing entirely |
+| `ROUTER_MODEL_FAST` | No | `gpt-4.1` | Model for the fast tier (greetings, casual) |
+| `ROUTER_MODEL_STANDARD` | No | `claude-sonnet-4.6` | Model for the standard tier (coding, tools) |
+| `ROUTER_MODEL_PREMIUM` | No | `claude-opus-4.6` | Model for the premium tier (architecture, deep analysis) |
+| `ROUTER_CLASSIFIER_MODEL` | No | `gpt-4.1` | Model used to classify each message into a tier |
+| `ROUTER_COOLDOWN` | No | `2` | Min messages before the router can switch tiers again |
+| `BILLIONBOT_HOME` | No | `/billionbot` (Docker) / `./billionbot` (local) | Root directory for all bot data (agents, skills, DB, workspace) |
+| `LOG_MAX_TURNS` | No | `200` | Max conversation turns kept in SQLite |
+| `WORKSPACE_DIR` | No | `BILLIONBOT_HOME/workspace` | Override the AI workspace/shell working directory |
+
+## Future Plans (?)
+
+Things I may add in the future as I continue to build in public:
+
+- [ ] Add more bundled skills: system monitoring, personal assistant, learning companion, etc.
+- [ ] Add more agents: CEO/founder, engineering manager, designer, customer support, etc.
+- [ ] Integrate Obsidian integration for richer memory management and retrieval
+- [ ] Add a web dashboard for managing agents, skills, and viewing logs
+- [ ] Add more communication channels: Slack, Discord, etc
+- [ ] Add cron scheduling for proactive tasks and reminders
+
+
+## Development Notes and Acknowledgements
+
+- Built entirely with Copilot CLI and Sonnet 4.6 on high.
+- Inspired by Burke Holland https://x.com/burkeholland/status/2033567646847807740?s=20
+- Integrated key designed from Burke Hollands Max: https://github.com/burkeholland/max
+- Skills adapted from:
+  - Garry Tan's GStack: https://github.com/garrytan/gstack
+  - Matt Pocock's Claude Skills: https://github.com/mattpocock/skills
+
+
+## Links
+
+Follow along on the journey of building a $1B company solo with AI:
+
+- Billion Dollar Solo X: [@blndollarsolo](https://x.com/blndollarsolo)
+- MJ's X: [@mjtechguy](https://x.com/mjtechguy)

@@ -122,13 +122,9 @@ COPY --from=build /app/package.json ./package.json
 # Copy Playwright browser binary from build stage
 COPY --from=build /root/.cache/ms-playwright /root/.cache/ms-playwright
 
-# Copy bundled assets (agents, skills, mcp config template)
-# These are overridden by bind mounts in docker-compose for live editing.
-COPY --from=build /app/agents ./agents
-COPY --from=build /app/skills ./skills
-COPY --from=build /app/mcp-servers.json ./mcp-servers.json
-
-# ~/.bds/ is created at runtime by db.ts if not present.
-# In production it is bind-mounted from ./data on the host.
+# Copy billionbot/ directory (agents, skills, mcp-servers.json).
+# At runtime, the entire ./billionbot dir is bind-mounted over this,
+# so user edits and runtime data (db.sqlite, workspace/) are persisted on the host.
+COPY --from=build /app/billionbot ./billionbot
 
 CMD ["npm", "start"]

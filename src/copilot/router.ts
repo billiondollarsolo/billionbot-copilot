@@ -1,5 +1,6 @@
 import { getState, setState } from "../store/db.js";
 import { classifyWithLLM } from "./classifier.js";
+import { loadConfig } from "../config.js";
 import type { CopilotClient } from "@github/copilot-sdk";
 
 export type Tier = "fast" | "standard" | "premium";
@@ -25,24 +26,28 @@ export interface RouteResult {
   routerMode: "auto" | "manual";
 }
 
-const DEFAULT_CONFIG: RouterConfig = {
-  enabled: true,
-  tierModels: {
-    fast: "gpt-4.1",
-    standard: "claude-sonnet-4.6",
-    premium: "claude-opus-4.6",
-  },
-  overrides: [
-    {
-      name: "design",
-      keywords: ["design", "ui", "ux", "css", "layout", "styling", "visual", "mockup", "wireframe", "tailwind", "responsive"],
-      model: "claude-opus-4.6",
-    },
-  ],
-  cooldownMessages: 2,
-};
+function buildDefaultConfig(): RouterConfig {
+  const cfg = loadConfig();
+  return {
+    enabled: cfg.routerEnabled,
+    tierModels: { ...cfg.routerModels },
+    overrides: [
+      {
+        name: "design",
+        keywords: ["design", "ui", "ux", "css", "layout", "styling", "visual", "mockup", "wireframe", "tailwind", "responsive"],
+        model: cfg.routerModels.premium,
+      },
+    ],
+    cooldownMessages: cfg.routerCooldown,
+  };
+}
 
 let messagesSinceSwitch = 0;
+
+/** Reset router cooldown state — call on session reset. */
+export function resetRouterState(): void {
+  messagesSinceSwitch = 0;
+}
 
 const FOLLOW_UP_PATTERNS = [
   "yes", "no", "do it", "go ahead", "sure", "sounds good", "looks good",
@@ -63,15 +68,16 @@ function wordMatch(text: string, keyword: string): boolean {
 }
 
 export function getRouterConfig(): RouterConfig {
+  const defaults = buildDefaultConfig();
   const stored = getState("router_config");
   if (stored) {
     try {
-      return { ...DEFAULT_CONFIG, ...JSON.parse(stored) };
+      return { ...defaults, ...JSON.parse(stored) };
     } catch {
-      return { ...DEFAULT_CONFIG };
+      return { ...defaults };
     }
   }
-  return { ...DEFAULT_CONFIG };
+  return { ...defaults };
 }
 
 export function updateRouterConfig(partial: Partial<RouterConfig>): RouterConfig {

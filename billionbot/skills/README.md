@@ -1,13 +1,13 @@
 # Skills
 
-This directory holds agent skills loaded for every Copilot session.
+This directory holds agent skills loaded for every Copilot session. Drop a new skill folder here alongside the shipped defaults — the bot will pick it up on the next `/reset`.
 
-Each skill is a subdirectory containing a `SKILL.md` file with YAML frontmatter. The Copilot model auto-selects relevant skills based on your message, or you can explicitly invoke one with `/skill-name`.
+Each skill is a subdirectory containing a `SKILL.md` file with YAML frontmatter. The Copilot model auto-selects relevant skills based on your message.
 
 ## Format
 
 ```
-skills/
+billionbot/skills/
   my-skill/
     SKILL.md
     optional-script.sh
@@ -36,7 +36,7 @@ These are billionbot built-in skills that work with standard Bash/git/gh — no 
 | `plan-eng-review` | Engineering review of a technical plan |
 | `plan-ceo-review` | CEO-level review of a plan or proposal |
 | `document-release` | Update CHANGELOG/README/ARCHITECTURE for a release |
-| `qa` | Systematic QA via browser + fix and commit atomically |
+| `qa-fix` | Systematic QA via browser + fix and commit atomically |
 | `qa-only` | QA testing only, no auto-fixing |
 
 ## Bundled: Browser Skill (`bdstack`)
@@ -60,8 +60,8 @@ Just run `npm install` and the bot can browse the web.
 Create a new subdirectory with a `SKILL.md`:
 
 ```bash
-mkdir skills/my-skill
-cat > skills/my-skill/SKILL.md << 'EOF'
+mkdir billionbot/skills/my-skill
+cat > billionbot/skills/my-skill/SKILL.md << 'EOF'
 ---
 name: my-skill
 description: What this skill does and when it should be used.
@@ -71,7 +71,7 @@ Your instructions here...
 EOF
 ```
 
-Restart the bot (`npm run dev`) for new skills to take effect.
+Use `/reset` in Telegram to reload skills (no restart needed).
 
 ---
 

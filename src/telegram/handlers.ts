@@ -1,7 +1,6 @@
 import type { Bot } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { CopilotManager } from "../copilot/manager.js";
-import type { SkillMeta } from "../copilot/agents.js";
 import { loadConfig, updateModel } from "../config.js";
 import { streamToTelegram } from "./streaming.js";
 import { getMemorySummary, getTokenStats, getConversationStats, getMemoryStats } from "../store/db.js";
@@ -64,7 +63,7 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
         });
         return;
       }
-      const sourceLabel = skill.source === "bundled" ? "📦 bundled" : skill.source === "local" ? "🏠 local" : "🌐 global";
+      const sourceLabel = "📦 bundled";
       await ctx.reply(
         `📚 *${skill.name}* (${sourceLabel})\n\n${skill.description}`,
         { parse_mode: "Markdown" }
@@ -80,11 +79,8 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
       return summary.length > 100 ? summary.slice(0, 97) + "…" : summary;
     };
 
-    const sourceIcon = (s: SkillMeta) =>
-      s.source === "bundled" ? "" : s.source === "local" ? " 🏠" : " 🌐";
-
     const list = skills
-      .map((s) => `• \`${s.name}\`${sourceIcon(s)} — ${firstSentence(s.description)}`)
+      .map((s) => `• \`${s.name}\` — ${firstSentence(s.description)}`)
       .join("\n");
 
     await ctx.reply(`📚 *Skills* (${skills.length}):\n\n${list}\n\n_Tip: /skills <name> for full description_`, {
@@ -258,7 +254,7 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
       ? `🪙 *Tokens — all time*\n  Input:   ${fmt(allTime.allTimeInput)}\n  Output:  ${fmt(allTime.allTimeOutput)}`
       : `🪙 *Tokens — all time*\n  _No data yet_`;
 
-    const convBlock = `💬 *Conversations*\n  Today:     ${convStats.today} messages\n  This week: ${convStats.week} messages\n  Total log: ${convStats.total} messages _(last 200 retained)_`;
+    const convBlock = `💬 *Conversations*\n  Today:     ${convStats.today} messages\n  This week: ${convStats.week} messages\n  Total log: ${convStats.total} messages _(last ${loadConfig().logMaxTurns} retained)_`;
 
     const memParts = Object.entries(memStats.byCategory)
       .map(([cat, n]) => `${cat}: ${n}`)
@@ -266,15 +262,7 @@ export function setupHandlers(bot: Bot, manager: CopilotManager): void {
     const memBlock = `🧠 *Memory:* ${memStats.total} item${memStats.total !== 1 ? "s" : ""}` +
       (memParts ? ` (${memParts})` : "");
 
-    const bundled = skills.filter((s) => s.source === "bundled").length;
-    const local = skills.filter((s) => s.source === "local").length;
-    const global = skills.filter((s) => s.source === "global").length;
-    const skillParts = [
-      bundled > 0 && `${bundled} bundled`,
-      local > 0 && `${local} local`,
-      global > 0 && `${global} global`,
-    ].filter(Boolean).join(" · ");
-    const skillBlock = `📚 *Skills:* ${skills.length} loaded${skillParts ? ` (${skillParts})` : ""}`;
+    const skillBlock = `📚 *Skills:* ${skills.length} loaded`;
 
     const toolBlock = `🔧 *Tools:* ${tools.length} registered`;
 

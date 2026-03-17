@@ -15,34 +15,13 @@ services:
       - GH_TOKEN
 
     volumes:
-      # Persistent data: SQLite database and personal skills.
-      # Using bind mount (not named volume) so the data lives at ./data/
-      # on the host and is easy to inspect, back up, or restore.
+      # Single mount for everything: shipped config, user data, workspace.
+      # billionbot/ contains agents/, skills/, mcp-servers.json (git-tracked)
+      # and db.sqlite, workspace/ (gitignored at runtime).
       - type: bind
-        source: ./data
-        target: /root/.bds
+        source: ./billionbot
+        target: /billionbot
 
-      # Live-editable config: changes take effect on next /reset or restart.
-      - type: bind
-        source: ./agents
-        target: /app/agents
-        read_only: true
-
-      - type: bind
-        source: ./skills
-        target: /app/skills
-        read_only: true
-
-      - type: bind
-        source: ./mcp-servers.json
-        target: /app/mcp-servers.json
-        read_only: true
-
-    # No ports needed — bot uses Telegram long polling (outbound-only).
-    # Uncomment if you add a health check HTTP endpoint:
-    # ports:
-    #   - "3000:3000"
-
-    # Ensure ./data exists before the container starts
-    # (db.ts creates ~/.bds/ at runtime, but bind mount requires the host dir)
-    # Run: mkdir -p ./data   before `docker compose up`
+    # Ensure ./billionbot/workspace exists before the container starts
+    # (bind mount requires the host dir)
+    # Run: mkdir -p ./billionbot/workspace   before `docker compose up`

@@ -1,12 +1,10 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "fs";
 import { resolve, dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { homedir } from "os";
 import type { CustomAgentConfig, MCPServerConfig } from "@github/copilot-sdk";
+import { loadConfig } from "../config.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-export const AGENTS_DIR = resolve(__dirname, "../../agents");
-export const SKILLS_DIR = resolve(__dirname, "../../skills");
 
 export interface AgentMeta {
   name: string;
@@ -106,16 +104,17 @@ function loadAgentTools(agentDir: string): string[] | null {
  *       tools.json         (optional — tool whitelist; null = all tools)
  */
 export function loadAgents(): CustomAgentConfig[] {
-  if (!existsSync(AGENTS_DIR)) {
-    console.warn("[agents] agents/ directory not found — no custom agents loaded");
+  const agentsDir = join(loadConfig().botHome, "agents");
+  if (!existsSync(agentsDir)) {
+    console.warn("[agents] billionbot/agents/ directory not found — no custom agents loaded");
     return [];
   }
 
   let entries: string[];
   try {
-    entries = readdirSync(AGENTS_DIR)
+    entries = readdirSync(agentsDir)
       .filter((entry) => {
-        const full = resolve(AGENTS_DIR, entry);
+        const full = resolve(agentsDir, entry);
         return statSync(full).isDirectory() && existsSync(resolve(full, "AGENT.md"));
       })
       .sort();
@@ -126,7 +125,7 @@ export function loadAgents(): CustomAgentConfig[] {
 
   const agents: CustomAgentConfig[] = [];
   for (const entry of entries) {
-    const agentDir = resolve(AGENTS_DIR, entry);
+    const agentDir = resolve(agentsDir, entry);
     const parsed = parseAgentMd(resolve(agentDir, "AGENT.md"));
     if (!parsed) {
       console.warn(`[agents] Skipped ${entry}/AGENT.md — empty or invalid`);
@@ -166,7 +165,7 @@ export interface SkillMeta {
   name: string;
   description: string;
   filePath: string;
-  source: "bundled" | "local" | "global";
+  source: "bundled";
 }
 
 /**
@@ -194,20 +193,15 @@ function parseSkillFrontmatter(filePath: string): { name: string; description: s
   return { name, description };
 }
 
-const BUNDLED_SKILLS_DIR = SKILLS_DIR;
-const LOCAL_SKILLS_DIR = join(homedir(), ".bds", "skills");
-const GLOBAL_SKILLS_DIR = join(homedir(), ".agents", "skills");
-
 /**
- * Scans bundled, local (~/.bds/skills/), and global (~/.agents/skills/) skill
- * directories for subdirectories containing SKILL.md.
- * Returns metadata for all found skills, tagged with their source.
+ * Scans billionbot/skills/ for subdirectories containing SKILL.md.
+ * All skills (shipped defaults and user-added) live in the same directory.
+ * Returns metadata for all found skills.
  */
 export function listSkills(): SkillMeta[] {
+  const skillsDir = join(loadConfig().botHome, "skills");
   const dirSources: Array<{ dir: string; source: SkillMeta["source"] }> = [
-    { dir: BUNDLED_SKILLS_DIR, source: "bundled" },
-    { dir: LOCAL_SKILLS_DIR, source: "local" },
-    { dir: GLOBAL_SKILLS_DIR, source: "global" },
+    { dir: skillsDir, source: "bundled" },
   ];
 
   const skills: SkillMeta[] = [];

@@ -2,6 +2,7 @@ import { loadConfig } from "./config.js";
 import { createBot } from "./telegram/bot.js";
 import { setupHandlers } from "./telegram/handlers.js";
 import { CopilotManager } from "./copilot/manager.js";
+import { closeDb } from "./store/db.js";
 
 process.on("unhandledRejection", (reason) => {
   console.error("[process] Unhandled rejection:", reason);
@@ -42,6 +43,7 @@ async function main() {
       // ignore
     }
     await manager.stop();
+    closeDb(); // flush and close SQLite before exit
     process.exit(0);
   };
   process.on("SIGINT", () => {

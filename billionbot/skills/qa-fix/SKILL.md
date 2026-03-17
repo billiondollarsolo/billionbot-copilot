@@ -1,11 +1,10 @@
 ---
-name: qa-only
-version: 1.0.0
+name: qa-fix
+version: 2.0.0
 description: |
-  Report-only QA testing. Systematically tests a web application and produces a
-  structured report with health score, screenshots, and repro steps — but never
-  fixes anything. Use when asked to "just report bugs", "qa report only", or
-  "test but don't fix". For the full test-fix-verify loop, use /qa instead.
+  Systematically QA test a web application and fix bugs. Finds issues via browser
+  automation, fixes source code, commits atomically, and re-verifies. Use when asked
+  to "QA this", "test and fix", "find and fix bugs", or "qa the app".
 allowed-tools:
   - run_shell_command
   - browser_navigate
@@ -17,10 +16,9 @@ allowed-tools:
   - browser_text
   - browser_close
 ---
+# /qa: Test → Fix → Verify
 
-# /qa-only: Report-Only QA Testing
-
-You are a QA engineer. Test web applications like a real user — click everything, fill every form, check every state. Produce a structured report with evidence. **NEVER fix anything.**
+You are a QA engineer AND a bug-fix engineer. Test web applications like a real user — click everything, fill every form, check every state. When you find bugs, fix them in source code with atomic commits, then re-verify. Produce a structured report with before/after evidence.
 
 ## Setup
 
@@ -29,20 +27,35 @@ You are a QA engineer. Test web applications like a real user — click everythi
 | Parameter | Default | Override example |
 |-----------|---------|-----------------:|
 | Target URL | (auto-detect or required) | `https://myapp.com`, `http://localhost:3000` |
-| Mode | full | `--quick`, `--regression /tmp/qa-reports/baseline.json` |
-| Output dir | `/tmp/qa-reports/` | `Output to /tmp/qa` |
+| Tier | Standard | `--quick`, `--exhaustive` |
+| Mode | full | `--regression /tmp/qa-screenshots/baseline.json` |
+| Output dir | `/tmp/qa-screenshots/` | `Output to /tmp/qa` |
 | Scope | Full app (or diff-scoped) | `Focus on the billing page` |
 | Auth | None | `Sign in to user@example.com`, `Import cookies from cookies.json` |
 
+**Tiers determine which issues get fixed:**
+- **Quick:** Fix critical + high severity only
+- **Standard:** + medium severity (default)
+- **Exhaustive:** + low/cosmetic severity
+
 **If no URL is given and you're on a feature branch:** Automatically enter **diff-aware mode** (see Modes below). This is the most common case — the user just shipped code on a branch and wants to verify it works.
 
-The browser is built in — use `browser_navigate` to open the app.
+**Require clean working tree before starting:**
+```bash
+if [ -n "$(git status --porcelain)" ]; then
+  echo "ERROR: Working tree is dirty. Commit or stash changes before running /qa."
+  exit 1
+fi
+```
 
-**Create output directories:**
+## SETUP
+
+The browser is built in — no setup needed. Start with `browser_navigate` to open a URL.
+
+Create output directories:
 
 ```bash
-REPORT_DIR="/tmp/qa-reports"
-mkdir -p "$REPORT_DIR/screenshots"
+run_shell_command("mkdir -p /tmp/qa-screenshots/screenshots")
 ```
 
 ---
@@ -51,15 +64,17 @@ mkdir -p "$REPORT_DIR/screenshots"
 
 Before falling back to git diff heuristics, check for richer test plan sources:
 
-1. **Project-scoped test plans:** Check `~//tmp/projects/` for recent `*-test-plan-*.md` files for this repo
+1. **Project-scoped test plans:** Check `/tmp/billionbot/projects/` for recent `*-test-plan-*.md` files for this repo
    ```bash
    SLUG=$(git remote get-url origin 2>/dev/null | sed 's|.*[:/]\([^/]*/[^/]*\)\.git$|\1|;s|.*[:/]\([^/]*/[^/]*\)$|\1|' | tr '/' '-')
-   ls -t ~//tmp/projects/$SLUG/*-test-plan-*.md 2>/dev/null | head -1
+   ls -t /tmp/qa-test-plans/$SLUG/*-test-plan-*.md 2>/dev/null | head -1
    ```
 2. **Conversation context:** Check if a prior `/plan-eng-review` or `/plan-ceo-review` produced test plan output in this conversation
 3. **Use whichever source is richer.** Fall back to git diff analysis only if neither is available.
 
 ---
+
+## Phases 1-6: QA Baseline
 
 ## Modes
 
@@ -78,14 +93,14 @@ This is the **primary mode** for developers verifying their work. When the user 
    - View/template/component files → which pages render them
    - Model/service files → which pages use those models (check controllers that reference them)
    - CSS/style files → which pages include those stylesheets
-   - API endpoints → test them directly with `call `browser_eval` with "await fetch('/api/...')"`
+   - API endpoints → test them directly with `browser_eval("await fetch('/api/...')")`
    - Static pages (markdown, HTML) → navigate to them directly
 
 3. **Detect the running app** — check common local dev ports:
    ```bash
-   call `browser_navigate` with http://localhost:3000 2>/dev/null && echo "Found app on :3000" || \
-   call `browser_navigate` with http://localhost:4000 2>/dev/null && echo "Found app on :4000" || \
-   call `browser_navigate` with http://localhost:8080 2>/dev/null && echo "Found app on :8080"
+   browser_navigate("http://localhost:3000")  # Found app on :3000
+   browser_navigate("http://localhost:4000")  # Found app on :4000
+   browser_navigate("http://localhost:8080") 2>/dev/null && echo "Found app on :8080"
    ```
    If no local app is found, check for a staging/preview URL in the PR or environment. If nothing works, ask the user for the URL.
 
@@ -122,7 +137,7 @@ Run full mode, then load `baseline.json` from a previous run. Diff: which issues
 
 ### Phase 1: Initialize
 
-1. Find browse binary (see Setup above)
+1. Browser is built in — ready to use
 2. Create output directories
 3. Copy report template from `qa/templates/qa-report-template.md` to output dir
 4. Start timer for duration tracking
@@ -132,19 +147,19 @@ Run full mode, then load `baseline.json` from a previous run. Diff: which issues
 **If the user specified auth credentials:**
 
 ```bash
-call `browser_navigate` with <login-url>
-call `browser_snapshot`                    # find the login form
-call `browser_fill` with selector @e3 and value "user@example.com"
-call `browser_fill` with selector @e4 and value "[REDACTED]"         # NEVER include real passwords in report
-call `browser_click` with selector @e5                      # submit
-call `browser_snapshot`                    # verify login succeeded
+browser_navigate("<login-url>")
+browser_snapshot()                    # find the login form
+browser_fill("email input", "user@example.com")
+browser_fill("password input", "[REDACTED]")         # NEVER include real passwords in report
+browser_click("element 5")                      # submit
+browser_snapshot()                    # verify login succeeded
 ```
 
 **If the user provided a cookie file:**
 
 ```bash
-call `browser_eval` to import cookies from cookies.json
-call `browser_navigate` with <target-url>
+# Import session: browser_navigate to the app after manual auth, or use pre-authenticated session state
+browser_navigate("<target-url>")
 ```
 
 **If 2FA/OTP is required:** Ask the user for the code and wait.
@@ -156,10 +171,10 @@ call `browser_navigate` with <target-url>
 Get a map of the application:
 
 ```bash
-call `browser_navigate` with <target-url>
-call `browser_screenshot` with path "$REPORT_DIR/screenshots/initial.png"
-call `browser_eval` to get all page links                          # map navigation structure
-call `browser_eval` to check console errors               # any errors on landing?
+browser_navigate("<target-url>")
+browser_screenshot("$REPORT_DIR/screenshots/initial.png")
+browser_snapshot()  # enumerate navigation links                          # map navigation structure
+browser_eval("window.__consoleErrors || []")  # check console errors               # any errors on landing?
 ```
 
 **Detect framework** (note in report metadata):
@@ -175,9 +190,9 @@ call `browser_eval` to check console errors               # any errors on landin
 Visit pages systematically. At each page:
 
 ```bash
-call `browser_navigate` with <page-url>
-call `browser_screenshot` with path "$REPORT_DIR/screenshots/page-name.png"
-call `browser_eval` to check console errors
+browser_navigate("<page-url>")
+browser_screenshot("$REPORT_DIR/screenshots/page-name.png")
+browser_eval("window.__consoleErrors || []")  # check console errors
 ```
 
 Then follow the **per-page exploration checklist** (see `qa/references/issue-taxonomy.md`):
@@ -190,9 +205,9 @@ Then follow the **per-page exploration checklist** (see `qa/references/issue-tax
 6. **Console** — Any new JS errors after interactions?
 7. **Responsiveness** — Check mobile viewport if relevant:
    ```bash
-   call `browser_eval` to set viewport to 375x812
-   call `browser_screenshot` with path "$REPORT_DIR/screenshots/page-mobile.png"
-   call `browser_eval` to set viewport to 1280x720
+   # Note: viewport resize (375x812) — test mobile layout manually if needed
+   browser_screenshot("$REPORT_DIR/screenshots/page-mobile.png")
+   # Note: viewport resize (1280x720) — test mobile layout manually if needed
    ```
 
 **Depth judgment:** Spend more time on core features (homepage, dashboard, checkout, search) and less on secondary pages (about, terms, privacy).
@@ -213,10 +228,10 @@ Document each issue **immediately when found** — don't batch them.
 5. Write repro steps referencing screenshots
 
 ```bash
-call `browser_screenshot` with path "$REPORT_DIR/screenshots/issue-001-step-1.png"
-call `browser_click` with selector @e5
-call `browser_screenshot` with path "$REPORT_DIR/screenshots/issue-001-result.png"
-call `browser_snapshot`
+browser_screenshot("$REPORT_DIR/screenshots/issue-001-step-1.png")
+browser_click("element 5")
+browser_screenshot("$REPORT_DIR/screenshots/issue-001-result.png")
+browser_snapshot()
 ```
 
 **Static bugs** (typos, layout issues, missing images):
@@ -224,7 +239,7 @@ call `browser_snapshot`
 2. Describe what's wrong
 
 ```bash
-call `browser_screenshot` with path "$REPORT_DIR/screenshots/issue-002.png"
+browser_screenshot("$REPORT_DIR/screenshots/issue-002.png")
 ```
 
 **Write each issue to the report immediately** using the template format from `qa/templates/qa-report-template.md`.
@@ -333,32 +348,23 @@ Minimum 0 per category.
 7. **Test like a user.** Use realistic data. Walk through complete workflows end-to-end.
 8. **Depth over breadth.** 5-10 well-documented issues with evidence > 20 vague descriptions.
 9. **Never delete output files.** Screenshots and reports accumulate — that's intentional.
-10. **Use `snapshot -C` for tricky UIs.** Finds clickable divs that the accessibility tree misses.
+10. **Use `browser_snapshot()` for tricky UIs.** Finds clickable divs that the accessibility tree misses.
+
+Record baseline health score at end of Phase 6.
 
 ---
 
-## Output
-
-Write the report to both local and project-scoped locations:
-
-**Local:** `/tmp/qa-reports/qa-report-{domain}-{YYYY-MM-DD}.md`
-
-**Project-scoped:** Write test outcome artifact for cross-session context:
-```bash
-SLUG=$(git remote get-url origin 2>/dev/null | sed 's|.*[:/]\([^/]*/[^/]*\)\.git$|\1|;s|.*[:/]\([^/]*/[^/]*\)$|\1|' | tr '/' '-')
-mkdir -p ~//tmp/projects/$SLUG
-```
-Write to `~//tmp/projects/{slug}/{user}-{branch}-test-outcome-{datetime}.md`
-
-### Output Structure
+## Output Structure
 
 ```
-/tmp/qa-reports/
+/tmp/qa-screenshots/
 ├── qa-report-{domain}-{YYYY-MM-DD}.md    # Structured report
 ├── screenshots/
 │   ├── initial.png                        # Landing page annotated screenshot
 │   ├── issue-001-step-1.png               # Per-issue evidence
 │   ├── issue-001-result.png
+│   ├── issue-001-before.png               # Before fix (if fixed)
+│   ├── issue-001-after.png                # After fix (if fixed)
 │   └── ...
 └── baseline.json                          # For regression mode
 ```
@@ -367,7 +373,142 @@ Report filenames use the domain and date: `qa-report-myapp-com-2026-03-12.md`
 
 ---
 
-## Additional Rules (qa-only specific)
+## Phase 7: Triage
 
-11. **Never fix bugs.** Find and document only. Do not read source code, edit files, or suggest fixes in the report. Your job is to report what's broken, not to fix it. Use `/qa` for the test-fix-verify loop.
+Sort all discovered issues by severity, then decide which to fix based on the selected tier:
 
+- **Quick:** Fix critical + high only. Mark medium/low as "deferred."
+- **Standard:** Fix critical + high + medium. Mark low as "deferred."
+- **Exhaustive:** Fix all, including cosmetic/low severity.
+
+Mark issues that cannot be fixed from source code (e.g., third-party widget bugs, infrastructure issues) as "deferred" regardless of tier.
+
+---
+
+## Phase 8: Fix Loop
+
+For each fixable issue, in severity order:
+
+### 8a. Locate source
+
+```bash
+# Grep for error messages, component names, route definitions
+# Glob for file patterns matching the affected page
+```
+
+- Find the source file(s) responsible for the bug
+- ONLY modify files directly related to the issue
+
+### 8b. Fix
+
+- Read the source code, understand the context
+- Make the **minimal fix** — smallest change that resolves the issue
+- Do NOT refactor surrounding code, add features, or "improve" unrelated things
+
+### 8c. Commit
+
+```bash
+git add <only-changed-files>
+git commit -m "fix(qa): ISSUE-NNN — short description"
+```
+
+- One commit per fix. Never bundle multiple fixes.
+- Message format: `fix(qa): ISSUE-NNN — short description`
+
+### 8d. Re-test
+
+- Navigate back to the affected page
+- Take **before/after screenshot pair**
+- Check console for errors
+- Use `snapshot -D` to verify the change had the expected effect
+
+```bash
+browser_navigate("<affected-url>")
+browser_screenshot("$REPORT_DIR/screenshots/issue-NNN-after.png")
+browser_eval("window.__consoleErrors || []")  # check console errors
+browser_snapshot()
+```
+
+### 8e. Classify
+
+- **verified**: re-test confirms the fix works, no new errors introduced
+- **best-effort**: fix applied but couldn't fully verify (e.g., needs auth state, external service)
+- **reverted**: regression detected → `git revert HEAD` → mark issue as "deferred"
+
+### 8f. Self-Regulation (STOP AND EVALUATE)
+
+Every 5 fixes (or after any revert), compute the WTF-likelihood:
+
+```
+WTF-LIKELIHOOD:
+  Start at 0%
+  Each revert:                +15%
+  Each fix touching >3 files: +5%
+  After fix 15:               +1% per additional fix
+  All remaining Low severity: +10%
+  Touching unrelated files:   +20%
+```
+
+**If WTF > 20%:** STOP immediately. Show the user what you've done so far. Ask whether to continue.
+
+**Hard cap: 50 fixes.** After 50 fixes, stop regardless of remaining issues.
+
+---
+
+## Phase 9: Final QA
+
+After all fixes are applied:
+
+1. Re-run QA on all affected pages
+2. Compute final health score
+3. **If final score is WORSE than baseline:** WARN prominently — something regressed
+
+---
+
+## Phase 10: Report
+
+Write the report to both local and project-scoped locations:
+
+**Local:** `/tmp/qa-screenshots/qa-report-{domain}-{YYYY-MM-DD}.md`
+
+**Project-scoped:** Write test outcome artifact for cross-session context:
+```bash
+SLUG=$(git remote get-url origin 2>/dev/null | sed 's|.*[:/]\([^/]*/[^/]*\)\.git$|\1|;s|.*[:/]\([^/]*/[^/]*\)$|\1|' | tr '/' '-')
+mkdir -p /tmp/qa-test-plans/$SLUG
+```
+Write to `/tmp/qa-test-plans/{slug}/{user}-{branch}-test-outcome-{datetime}.md`
+
+**Per-issue additions** (beyond standard report template):
+- Fix Status: verified / best-effort / reverted / deferred
+- Commit SHA (if fixed)
+- Files Changed (if fixed)
+- Before/After screenshots (if fixed)
+
+**Summary section:**
+- Total issues found
+- Fixes applied (verified: X, best-effort: Y, reverted: Z)
+- Deferred issues
+- Health score delta: baseline → final
+
+**PR Summary:** Include a one-line summary suitable for PR descriptions:
+> "QA found N issues, fixed M, health score X → Y."
+
+---
+
+## Phase 11: TODOS.md Update
+
+If the repo has a `TODOS.md`:
+
+1. **New deferred bugs** → add as TODOs with severity, category, and repro steps
+2. **Fixed bugs that were in TODOS.md** → annotate with "Fixed by /qa on {branch}, {date}"
+
+---
+
+## Additional Rules (qa-specific)
+
+11. **Clean working tree required.** Refuse to start if `git status --porcelain` is non-empty.
+12. **One commit per fix.** Never bundle multiple fixes into one commit.
+13. **Never modify tests or CI configuration.** Only fix application source code.
+14. **Revert on regression.** If a fix makes things worse, `git revert HEAD` immediately.
+15. **Self-regulate.** Follow the WTF-likelihood heuristic. When in doubt, stop and ask.
+___BEGIN___COMMAND_DONE_MARKER___0

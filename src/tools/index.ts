@@ -1,9 +1,12 @@
 import { defineTool } from "@github/copilot-sdk";
 import { exec } from "child_process";
 import { promisify } from "util";
+import { join } from "path";
+import { mkdirSync, writeFileSync, existsSync } from "fs";
 import type { Tool } from "@github/copilot-sdk";
 import { createBrowserTools } from "./browser.js";
 import { addMemory, searchMemories, removeMemory } from "../store/db.js";
+import { loadConfig } from "../config.js";
 
 const execAsync = promisify(exec);
 const MAX_OUTPUT_CHARS = 2000;
@@ -68,7 +71,8 @@ const shellTool = defineTool("run_shell_command", {
   description:
     "Runs a shell command and returns the output. " +
     "Use this for system tasks, file operations, or running scripts. " +
-    "Always confirm with the user before running destructive commands.",
+    "Always confirm with the user before running destructive commands. " +
+    "Defaults to the workspace directory as the working directory.",
   parameters: {
     type: "object",
     properties: {
@@ -78,16 +82,17 @@ const shellTool = defineTool("run_shell_command", {
       },
       cwd: {
         type: "string",
-        description: "Working directory for the command (optional)",
+        description: "Working directory for the command (optional, defaults to workspace/)",
       },
     },
     required: ["command"],
   },
   handler: async (params) => {
     const { command, cwd } = params as { command: string; cwd?: string };
+    const workingDir = cwd ?? loadConfig().workspaceDir;
     try {
       const { stdout, stderr } = await execAsync(command, {
-        cwd,
+        cwd: workingDir,
         timeout: 30_000,
       });
       const combined = [stdout, stderr].filter(Boolean).join("\n").trim();
@@ -214,7 +219,7 @@ function createSwitchModelTool(deps: ToolDeps): Tool {
 function createLearnSkillTool(deps: ToolDeps): Tool {
   return defineTool("learn_skill", {
     description:
-      "Creates a new reusable skill (prompt shortcut) saved to ~/.bds/skills/. " +
+      "Creates a new reusable skill (prompt shortcut) saved to billionbot/skills/. " +
       "Use when the user says 'remember how to do X' or 'save this as a skill'.",
     parameters: {
       type: "object",
@@ -240,14 +245,15 @@ function createLearnSkillTool(deps: ToolDeps): Tool {
         description: string;
         prompt: string;
       };
-      const { join } = await import("path");
-      const { homedir } = await import("os");
-      const { mkdirSync, writeFileSync, existsSync } = await import("fs");
-      const skillDir = join(homedir(), ".bds", "skills", name);
+      // Validate skill name to prevent path traversal attacks
+      if (!/^[a-z0-9][a-z0-9-_]{0,49}$/.test(name)) {
+        return `Error: skill name must be lowercase alphanumeric with hyphens/underscores, max 50 chars. Got: "${name}"`;
+      }
+      const skillDir = join(loadConfig().botHome, "skills", name);
       if (!existsSync(skillDir)) mkdirSync(skillDir, { recursive: true });
       const skillContent = `---\nname: ${name}\ndescription: ${description}\n---\n\n${prompt}\n`;
       writeFileSync(join(skillDir, "SKILL.md"), skillContent, "utf-8");
-      await deps.sendMessage(`✅ Skill \`${name}\` saved to ~/.bds/skills/${name}/SKILL.md`);
+      await deps.sendMessage(`✅ Skill \`${name}\` saved to billionbot/skills/${name}/SKILL.md`);
       return `Skill '${name}' created successfully.`;
     },
   });

@@ -1,8 +1,8 @@
 import { approveAll } from "@github/copilot-sdk";
 import type { CopilotClient, CopilotSession } from "@github/copilot-sdk";
+import { loadConfig } from "../config.js";
 import type { Tier } from "./router.js";
 
-const CLASSIFIER_MODEL = "gpt-4.1";
 const CLASSIFY_TIMEOUT_MS = 8_000;
 
 const SYSTEM_PROMPT = `You are a message complexity classifier. Your ONLY job is to classify incoming messages into one tier. Respond with ONLY the tier name — nothing else.
@@ -23,7 +23,7 @@ async function ensureSession(client: CopilotClient): Promise<CopilotSession> {
   if (classifierSession && sessionClient === client) return classifierSession;
   if (classifierSession) { classifierSession.destroy().catch(() => {}); classifierSession = undefined; }
   classifierSession = await client.createSession({
-    model: CLASSIFIER_MODEL,
+    model: loadConfig().classifierModel,
     streaming: false,
     systemMessage: { content: SYSTEM_PROMPT },
     onPermissionRequest: approveAll,
