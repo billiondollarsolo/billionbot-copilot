@@ -6,12 +6,8 @@ description: |
   sub-agents, then compare and synthesize the best approach. Based on "Design It Twice"
   from A Philosophy of Software Design. Use when user wants to design an API, explore
   interface options, compare module shapes, or mentions "design it twice".
-allowed-tools:
-  - Read
-  - Grep
-  - Glob
-  - Bash
-  - AskUserQuestion
+allowed-tools: []
+
 ---
 
 # Design an Interface

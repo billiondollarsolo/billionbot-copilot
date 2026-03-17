@@ -7,11 +7,7 @@ description: |
   the formatted issue body directly to chat. Use when user reports a bug, wants to file an
   issue, mentions "triage", or wants to investigate and plan a fix for a problem.
 allowed-tools:
-  - Bash
-  - Read
-  - Grep
-  - Glob
-  - AskUserQuestion
+  - run_shell_command
 ---
 
 # Triage Issue

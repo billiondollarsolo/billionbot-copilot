@@ -7,13 +7,7 @@ description: |
   Use when user wants to build features or fix bugs using TDD, mentions "red-green-refactor",
   wants integration tests, or asks for test-first development.
 allowed-tools:
-  - Bash
-  - Read
-  - Edit
-  - Write
-  - Grep
-  - Glob
-  - AskUserQuestion
+  - run_shell_command
 ---
 
 # Test-Driven Development

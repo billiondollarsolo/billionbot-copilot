@@ -9,11 +9,7 @@ description: |
   opportunities, consolidate tightly-coupled modules, or make a codebase more testable
   or AI-navigable.
 allowed-tools:
-  - Bash
-  - Read
-  - Grep
-  - Glob
-  - AskUserQuestion
+  - run_shell_command
 ---
 
 # Improve Codebase Architecture

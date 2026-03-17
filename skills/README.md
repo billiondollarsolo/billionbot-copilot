@@ -26,7 +26,7 @@ Instructions for Copilot here...
 
 ## Bundled: Workflow Skills
 
-These skills are adapted from [garrytan/gstack](https://github.com/garrytan/gstack) and work with standard Bash/git/gh — no extra setup.
+These are billionbot built-in skills that work with standard Bash/git/gh — no extra setup.
 
 | Skill | What it does |
 |-------|-------------|
@@ -79,4 +79,3 @@ Restart the bot (`npm run dev`) for new skills to take effect.
 
 - [Creating agent skills for GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-skills)
 - [Community skills](https://github.com/github/awesome-copilot)
-- [garrytan/gstack](https://github.com/garrytan/gstack)

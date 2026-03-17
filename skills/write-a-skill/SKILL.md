@@ -7,10 +7,8 @@ description: |
   (including "Use when..." triggers), and allowed-tools. Use when user wants to create,
   write, or build a new skill.
 allowed-tools:
-  - Read
-  - Write
-  - Bash
-  - AskUserQuestion
+  - run_shell_command
+  - learn_skill
 ---
 
 # Writing Skills
@@ -110,7 +108,7 @@ Always specify the `allowed-tools` whitelist. Use only what the skill needs:
 | `Write` | Creating new files |
 | `Grep` | Searching code |
 | `Glob` | Finding files by pattern |
-| `AskUserQuestion` | Interactive clarification |
+| send a message to the user | Interactive clarification |
 
 ## When to Add Reference Files
 

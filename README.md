@@ -62,6 +62,8 @@ npm run dev
 | `/agent` | List agents and switch between them (inline keyboard) |
 | `/agent <name>` | Switch directly to a named agent |
 | `/skills` | List all loaded skills (bundled + personal + global) |
+| `/skills <name>` | Show full description and source for a specific skill |
+| `/usage` | Show token usage, message stats, memory count, and model routing |
 | `/memory` | View everything the assistant has remembered about you |
 | `/tools` | List available custom tools |
 | `/mcp` | List configured MCP servers |
@@ -193,15 +195,26 @@ Skills are folders of instructions that the AI loads when relevant. Three direct
 
 | Skill | Description |
 |-------|-------------|
-| `bdstack` | Browser automation via Playwright (`browser_*` tools) |
-| `review` | Code review workflow |
-| `qa-only` | QA-only pass with no fixes |
-| `qa-fix` | QA pass with automatic fixes |
-| `ship` | Ship/deploy workflow |
-| `retro` | Retrospective facilitation |
-| `plan-eng-review` | Engineering planning review |
-| `plan-ceo-review` | Executive planning review |
-| `document-release` | Release documentation workflow |
+| `bdstack` | Built-in browser automation via Playwright (`browser_*` tools) |
+| `design-an-interface` | Design It Twice — parallel sub-agents generate multiple interface shapes |
+| `document-release` | Post-ship: update docs, CHANGELOG, and README to match what shipped |
+| `edit-article` | Edit/improve any document — restructure sections, tighten prose |
+| `grill-me` | Relentless pre-build interrogation until the plan is solid |
+| `improve-codebase-architecture` | Find shallow modules and propose deep-module refactors as RFCs |
+| `plan-ceo-review` | CEO/founder-mode review: scope expansion, 10-star product thinking |
+| `plan-eng-review` | Eng manager review: architecture, data flow, edge cases, test coverage |
+| `prd-to-issues` | Convert a PRD to GitHub issues with HITL/AFK labels and dep ordering |
+| `prd-to-plan` | Convert a PRD to `./plans/<feature>.md` with tracer-bullet vertical slices |
+| `qa-fix` | Systematic QA testing with iterative bug fixes and before/after health scores |
+| `qa-only` | Report-only QA: health score, screenshots, repro steps — no fixes |
+| `request-refactor-plan` | Interview-driven refactor RFC with Fowler-style tiny commits |
+| `retro` | Weekly retrospective: commit history, per-person highlights, wins, improvements |
+| `review` | Pre-landing PR review: SQL safety, LLM trust boundaries, side effects |
+| `ship` | Ship workflow: merge, test, bump version, update CHANGELOG, push, create PR |
+| `tdd` | Test-driven development with red-green-refactor and tracer-bullet slices |
+| `triage-issue` | Investigate a bug, find root cause, create a GitHub issue with fix plan |
+| `write-a-prd` | Interview → codebase explore → full Product Requirements Document |
+| `write-a-skill` | Create a new billionbot skill with proper format and routing triggers |
 
 ### Creating a skill
 
