@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+data/
+.git/
+*.log
+matt-p-skills.md
+new-features.md
+github-copilot-sdk.md

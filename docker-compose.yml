@@ -1,0 +1,48 @@
+services:
+  billionbot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      # GH_TOKEN is read from .env above — listed here for documentation.
+      # The gh CLI uses this to authenticate inside the container so you
+      # don't need to mount your host ~/.config/gh/ directory.
+      - GH_TOKEN
+
+    volumes:
+      # Persistent data: SQLite database and personal skills.
+      # Using bind mount (not named volume) so the data lives at ./data/
+      # on the host and is easy to inspect, back up, or restore.
+      - type: bind
+        source: ./data
+        target: /root/.bds
+
+      # Live-editable config: changes take effect on next /reset or restart.
+      - type: bind
+        source: ./agents
+        target: /app/agents
+        read_only: true
+
+      - type: bind
+        source: ./skills
+        target: /app/skills
+        read_only: true
+
+      - type: bind
+        source: ./mcp-servers.json
+        target: /app/mcp-servers.json
+        read_only: true
+
+    # No ports needed — bot uses Telegram long polling (outbound-only).
+    # Uncomment if you add a health check HTTP endpoint:
+    # ports:
+    #   - "3000:3000"
+
+    # Ensure ./data exists before the container starts
+    # (db.ts creates ~/.bds/ at runtime, but bind mount requires the host dir)
+    # Run: mkdir -p ./data   before `docker compose up`
